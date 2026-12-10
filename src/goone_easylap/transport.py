@@ -84,7 +84,10 @@ class SerialTransport(Transport):
 
     def read(self, timeout: float) -> bytes:
         try:
-            self._serial.timeout = timeout
+            # pyserial reconfigures the port on every timeout assignment; on a CP2110 that
+            # re-sends the UART config and drops bytes in flight, so only assign on change.
+            if self._serial.timeout != timeout:
+                self._serial.timeout = timeout
             return bytes(self._serial.read(256))
         except Exception as exc:  # pyserial raises SerialException, OSError, AttributeError on unplug
             raise TransportError(f"read failed: {exc}") from exc

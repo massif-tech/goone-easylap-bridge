@@ -2,3 +2,5 @@
 # Lets members of the "plugdev" group read and write it without root.
 # Install: sudo cp deploy/99-easylap.rules /etc/udev/rules.d/ && sudo udevadm control --reload && sudo udevadm trigger
 SUBSYSTEM=="hidraw", ATTRS{idVendor}=="10c4", ATTRS{idProduct}=="86b9", MODE="0660", GROUP="plugdev", SYMLINK+="easylap"
+# The pip hidapi wheel uses the libusb backend, which opens the raw USB node instead of hidraw.
+SUBSYSTEM=="usb", ATTRS{idVendor}=="10c4", ATTRS{idProduct}=="86b9", MODE="0660", GROUP="plugdev"
