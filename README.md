@@ -55,7 +55,9 @@ What the capture tool does:
 - Prints a status line a minute and each passing as it arrives (`--quiet` to silence).
 - Sends the start command (`03 B9 01`) only if no frame arrives within 6 s
   (`--start never` for a purely passive capture, `--start always` to send it on every open).
-  Whatever it sends is recorded in the capture.
+  Whatever it sends is recorded in the capture. The unit answers with a 4-byte acknowledgment
+  (`04 F2 81 00`), which the capture and analyzer count as an `ack` frame. The unit also streams
+  without the command, and sending it to one that is already streaming changes nothing.
 
 Suggested capture session for the client: leave it running through a quiet period (cars
 away), then several cars **parked under the receivers** for a few minutes, then each

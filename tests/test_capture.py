@@ -120,3 +120,15 @@ def test_analyze_finds_a_different_checksum(tmp_path):
     r = analyze([cap])
     assert r["crc_mismatches_with_current_guess"]["passing"] == 20
     assert any("poly 0x01," in c for c in r["checksum_candidates"])  # CRC-8 poly 1 is a plain xor
+
+
+def test_ack_is_counted_and_does_not_stop_the_start_retry_logic(tmp_path):
+    from goone_easylap.frames import encode_ack
+
+    # an ack alone is not "frames are flowing", so auto mode still sends the start command
+    code, transports = run(tmp_path, [[encode_ack(0), 7.0, 1.0]], start_mode="auto")
+    assert code == 0
+    assert transports[0].written and transports[0].written[0] == START_COMMAND
+    report = analyze([tmp_path])
+    assert report["ack_status_counts"] == {0: 1}
+    assert report["noise_bytes"] == 0

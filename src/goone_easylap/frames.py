@@ -9,11 +9,13 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-# frame type -> total frame length
-FRAME_LENGTHS = {0x83: 11, 0x84: 13}
+# frame type -> total frame length. 0x81 is the device's reply to the start command (0x01).
+FRAME_LENGTHS = {0x81: 4, 0x83: 11, 0x84: 13}
+KINDS = {0x81: "ack", 0x83: "heartbeat", 0x84: "passing"}
 # The id field is 4 bytes in the frame; the upper two were always 0 on the transponders seen so far.
 ID_BYTES = 4
-# Host command that starts reporting (from public TinyLap notes). UNCONFIRMED.
+# Host command that starts reporting (from public TinyLap notes). A framed message like any other:
+# [length 3, checksum, type 0x01]. The EZL02 answers with an Ack (`04 F2 81 00`); it also streams without it.
 START_COMMAND = bytes([0x03, 0xB9, 0x01])
 
 
@@ -36,6 +38,13 @@ class Passing:
 
 
 @dataclass(frozen=True)
+class Ack:
+    """Reply to the start command. `status` 0 is presumed to mean OK (one reply seen so far)."""
+
+    status: int
+
+
+@dataclass(frozen=True)
 class Heartbeat:
     decoder_ms: int
     tail: bytes  # UNCONFIRMED meaning
@@ -50,7 +59,7 @@ class RawFrame:
 
     @property
     def kind(self) -> str:
-        return "heartbeat" if self.raw[2] == 0x83 else "passing"
+        return KINDS[self.raw[2]]
 
 
 @dataclass(frozen=True)
@@ -60,8 +69,10 @@ class Noise:
     data: bytes
 
 
-def decode_frame(raw: bytes) -> Passing | Heartbeat:
+def decode_frame(raw: bytes) -> Passing | Heartbeat | Ack:
     """Decode a structurally valid frame without checking the checksum."""
+    if raw[2] == 0x81:
+        return Ack(raw[3])
     if raw[2] == 0x83:
         return Heartbeat(int.from_bytes(raw[3:7], "little"), bytes(raw[7:11]))
     ident = int.from_bytes(raw[3 : 3 + ID_BYTES], "little")
@@ -73,7 +84,7 @@ def decode_frame(raw: bytes) -> Passing | Heartbeat:
     )
 
 
-def parse_frame(frame: bytes) -> Passing | Heartbeat | None:
+def parse_frame(frame: bytes) -> Passing | Heartbeat | Ack | None:
     """Parse one complete frame. Returns None for an unknown type/length or bad CRC."""
     if len(frame) < 3 or FRAME_LENGTHS.get(frame[2]) != frame[0] or len(frame) < frame[0]:
         return None
@@ -143,3 +154,7 @@ def encode_passing(ident: int, decoder_ms: int, hits: int = 1, strength: int = 1
 def encode_heartbeat(decoder_ms: int, tail: bytes = bytes([0x14, 0xD0, 0x01, 0x02])) -> bytes:
     body = bytearray([11, 0, 0x83]) + decoder_ms.to_bytes(4, "little") + tail
     return seal(body)
+
+
+def encode_ack(status: int = 0) -> bytes:
+    return seal(bytearray([4, 0, 0x81, status]))

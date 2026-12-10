@@ -40,3 +40,17 @@ def test_reader_flags_bad_crc_but_keeps_frame_unless_required():
     assert [f.crc_ok for f in FrameReader().push(bytes(bad))] == [False]
     strict = FrameReader(require_crc=True).push(bytes(bad))
     assert all(isinstance(x, Noise) for x in strict)
+
+
+def test_ack_round_trip_and_wire_bytes():
+    from goone_easylap.frames import Ack, encode_ack
+
+    assert encode_ack(0) == bytes.fromhex("04f28100")  # as seen from a real EZL02
+    assert parse_frame(encode_ack(0)) == Ack(0)
+
+
+def test_ack_is_a_frame_not_noise_and_not_a_passing():
+    stream = encode_heartbeat(1000) + bytes.fromhex("04f28100") + encode_passing(0xAA, 2000)
+    out = FrameReader().push(stream)
+    assert [getattr(i, "kind", "noise") for i in out] == ["heartbeat", "ack", "passing"]
+    assert all(getattr(i, "crc_ok", True) for i in out)

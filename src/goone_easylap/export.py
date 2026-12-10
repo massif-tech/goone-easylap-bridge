@@ -13,7 +13,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from .analyze import iter_records
-from .frames import FrameReader, Noise, Passing, decode_frame
+from .frames import Ack, FrameReader, Noise, Passing, decode_frame
 
 BOOT_RESET_MS = 60_000
 
@@ -44,6 +44,8 @@ def export_passings(paths: Iterable[str | Path], decoder: str = "easylap-1", sta
                 if isinstance(item, Noise):
                     continue
                 d = decode_frame(item.raw)
+                if isinstance(d, Ack):
+                    continue
                 if d.decoder_ms + BOOT_RESET_MS < max_ms:
                     boots += 1
                     max_ms = 0

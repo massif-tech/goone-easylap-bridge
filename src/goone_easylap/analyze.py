@@ -13,7 +13,7 @@ from collections import Counter, defaultdict
 from collections.abc import Iterable, Iterator
 from pathlib import Path
 
-from .frames import ID_BYTES, FrameReader, Noise, decode_frame, Passing
+from .frames import ID_BYTES, Ack, FrameReader, Noise, decode_frame, Passing
 
 MAX_SAMPLES_PER_TYPE = 200
 MIN_FRAMES_FOR_CHECKSUM = 8
@@ -132,6 +132,7 @@ def analyze(paths: Iterable[str | Path]) -> dict:
     tail_vals: dict[int, set] = defaultdict(set)
     tx_log: list[str] = []
     hb_times: list[float] = []
+    ack_status: Counter = Counter()
     # clock segments: (host_first, ms_first, host_last, ms_last, count)
     seg: list | None = None
     segments: list[list] = []
@@ -181,6 +182,9 @@ def analyze(paths: Iterable[str | Path]) -> dict:
                 if len(samples[raw[2]]) < MAX_SAMPLES_PER_TYPE:
                     samples[raw[2]].append(raw)
                 d = decode_frame(raw)
+                if isinstance(d, Ack):
+                    ack_status[d.status] += 1
+                    continue
                 ms = d.decoder_ms
                 if seg and ms < seg[3]:
                     resets += 1
@@ -249,6 +253,7 @@ def analyze(paths: Iterable[str | Path]) -> dict:
         "reconnects": reconnects,
         "events": events,
         "frames": dict(kinds),
+        "ack_status_counts": dict(ack_status),
         "crc_mismatches_with_current_guess": bad,
         "noise_bytes": noise_bytes,
         "noise_samples_hex": noise_samples,
@@ -268,6 +273,8 @@ def render(r: dict) -> str:
     out = [f"capture span {r['capture_span_s']} s, rx {r['rx_bytes']} B, tx {r['tx_bytes']} B, "
            f"{r['reconnects']} reconnect(s)"]
     out.append(f"frames: {r['frames'] or 'none'}   noise bytes: {r['noise_bytes']}")
+    if r["ack_status_counts"]:
+        out.append(f"start-command acks (status: count): {r['ack_status_counts']}")
     if r["tx_samples"]:
         out.append("we sent: " + "; ".join(r["tx_samples"][:5]))
     bad = r["crc_mismatches_with_current_guess"]

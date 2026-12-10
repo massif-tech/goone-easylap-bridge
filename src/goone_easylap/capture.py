@@ -26,7 +26,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from . import __version__
-from .frames import START_COMMAND, FrameReader, Noise, Passing, decode_frame
+from .frames import START_COMMAND, Ack, FrameReader, Noise, Passing, decode_frame
 from .transport import Transport, TransportError
 
 EXIT_OK = 0
@@ -119,6 +119,7 @@ class CaptureStats:
     noise_bytes: int = 0
     passings: int = 0
     heartbeats: int = 0
+    acks: int = 0
     reconnects: int = 0
     last_passing: str = "-"
 
@@ -175,10 +176,10 @@ def run_capture(
                             if isinstance(item, Noise):
                                 stats.noise_bytes += len(item.data)
                             else:
-                                got_frame = True
                                 stats.frames += 1
                                 stats.bad_crc += 0 if item.crc_ok else 1
                                 decoded = decode_frame(item.raw)
+                                got_frame = got_frame or not isinstance(decoded, Ack)
                                 if isinstance(decoded, Passing):
                                     stats.passings += 1
                                     stats.last_passing = f"{decoded.transponder}@{decoded.decoder_ms}ms"
@@ -186,6 +187,10 @@ def run_capture(
                                         log(f"passing {decoded.transponder} decoder_ms={decoded.decoder_ms} "
                                             f"hits={decoded.hits} strength={decoded.strength}"
                                             + ("" if item.crc_ok else "  [CRC MISMATCH]"))
+                                elif isinstance(decoded, Ack):
+                                    stats.acks += 1
+                                    if verbose:
+                                        log(f"start command acknowledged (status {decoded.status})")
                                 else:
                                     stats.heartbeats += 1
                     if (start_mode != "never" and starts_sent < max_starts and not (start_mode == "auto" and got_frame)
