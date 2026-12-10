@@ -13,8 +13,15 @@
     "transponder": { "type": "string", "pattern": "^[0-9A-F]+$" },
     "decoder_ms": { "type": "integer", "minimum": 0, "description": "ms on the decoder clock since boot" },
     "host_ts": { "type": "string", "format": "date-time", "description": "Host receive time, for logs only" },
-    "hits": { "type": "integer" },
-    "strength": { "type": "integer" }
+    "signal": {
+      "type": "object",
+      "description": "Optional decoder-specific detection quality; the core fields above are all a consumer needs. EasyLap: hits and strength, each one byte (0-255). Meaning unconfirmed (probably detections per pass and a peak signal level; strength saturates near 250).",
+      "properties": {
+        "hits": { "type": "integer", "minimum": 0 },
+        "strength": { "type": "integer", "minimum": 0 }
+      },
+      "additionalProperties": { "type": "number" }
+    }
   },
   "additionalProperties": false
 }

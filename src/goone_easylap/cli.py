@@ -1,4 +1,4 @@
-"""Command-line entry point: devices, capture, analyze. replay and run are planned."""
+"""Command-line entry point: devices, capture, analyze, export. replay and run are planned."""
 
 from __future__ import annotations
 
@@ -63,6 +63,21 @@ def cmd_analyze(args) -> int:
     return 0
 
 
+def cmd_export(args) -> int:
+    from .export import export_passings
+
+    stats: dict = {}
+    out = open(args.output, "w", encoding="utf-8") if args.output else sys.stdout
+    try:
+        for rec in export_passings(args.paths, decoder=args.decoder, stats=stats):
+            out.write(json.dumps(rec, separators=(",", ":")) + "\n")
+    finally:
+        if args.output:
+            out.close()
+    _log(f"exported {stats['passings']} passing(s); skipped {stats['bad_crc']} with a bad checksum")
+    return 0
+
+
 def cmd_todo(args) -> int:
     _log(f"goone-easylap {args.cmd}: not implemented yet")
     return 2
@@ -92,6 +107,12 @@ def main(argv: list[str] | None = None) -> int:
     a.add_argument("paths", nargs="+", help=".cap files or directories")
     a.add_argument("--json", action="store_true")
     a.set_defaults(fn=cmd_analyze)
+
+    e = sub.add_parser("export", help="write the passings in .cap files as JSON lines (schemas/passing.schema.json)")
+    e.add_argument("paths", nargs="+", help=".cap files or directories")
+    e.add_argument("-o", "--output", help="output file (default: stdout)")
+    e.add_argument("--decoder", default="easylap-1", help="decoder name to put in each record")
+    e.set_defaults(fn=cmd_export)
 
     for name in ("replay", "run"):
         sub.add_parser(name, help="planned").set_defaults(fn=cmd_todo)

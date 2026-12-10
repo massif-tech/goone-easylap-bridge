@@ -17,6 +17,9 @@ can be confirmed.
 - `goone-easylap devices`: list EZL02 USB bridges and check the account may open them.
 - `goone-easylap capture OUTDIR`: long-running raw capture to `.cap` files (below).
 - `goone-easylap analyze PATH...`: summarize captures and check the parser's assumptions.
+- `goone-easylap export PATH... [-o FILE]`: write every checksum-valid passing as JSON lines in the
+  shape of `schemas/passing.schema.json`, unfiltered, so the race server's processor can be
+  tried on real data.
 - `goone-easylap capture OUTDIR --simulate`: dry run with fake frames, no hardware needed.
 - `replay` (play a capture back into MQTT) and `run` (read the device and publish): planned.
 
@@ -72,16 +75,30 @@ against host time (1.000 means milliseconds), heartbeat spacing, per-transponder
 statistics (including how many passings arrive less than 1 s apart, which is what parked
 cars will look like), and any bytes that did not parse.
 
-## What is known about the device (unconfirmed on real hardware)
+## What is known about the device
+
+Confirmed on a real EZL02 (idle capture plus hand-held passings, about 10 h, 36,923 frames,
+0 checksum errors):
 
 - Silicon Labs CP2110 USB-HID-to-UART bridge, USB ID `10C4:86B9`; pyserial 3.5+
-  opens it with a `cp2110://` URL.
+  opens it with a `cp2110://` URL. Each frame reaches the host split across about three HID
+  reports a couple of milliseconds apart; the frame reader copes with that.
 - Robitronic binary frames at 38400 baud 8N1: `[length, checksum, type, payload...]`,
-  little-endian. `0x84` passing (13 bytes: id u32, time ms u32, hits, strength),
-  `0x83` heartbeat (11 bytes).
-- Checksum is believed to be CRC-8, polynomial 0x07, init 0xDE, computed with the
-  checksum byte read as 0. This and the transponder id width (2 or 4 bytes) must
-  be confirmed from a capture.
+  little-endian. `0x84` passing (13 bytes: id u32, time ms u32, hits u8, strength u8),
+  `0x83` heartbeat (11 bytes: time ms u32, then 4 constant bytes `14 D0 01 03`, meaning unknown),
+  about once a second.
+- Checksum is CRC-8, polynomial 0x07, init 0xDE, computed with the checksum byte read as 0.
+- The decoder time is in milliseconds (ratio 1.00016 to host time) and did not reset.
+- The id field is 4 bytes, but the upper two were 0 for both transponders seen, so the
+  id width is not settled. The receiver reports a hand-held transponder repeatedly, 1.2 to 2 s apart.
+- `strength` tops out near 250 and clusters tightly (probably a saturating peak level);
+  `hits` was 18 to 89. Their exact meaning is unconfirmed.
+
+Not yet tested: the start command (the unit streams without it), real cars at speed, and a
+car parked under the receiver.
+
+The bridge forwards every passing and does no debouncing: which repeats count as laps depends
+on the course and is decided by the race server.
 
 Prior public work consulted for these facts: the TinyLap project
 (`docs/timing.md`, `packages/timing/robitronic.js`) and the ZRound wiki. No code

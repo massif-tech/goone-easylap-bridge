@@ -214,7 +214,9 @@ def analyze(paths: Iterable[str | Path]) -> dict:
     if not payload_vals:
         id_width = "unknown: no passings in capture"
     elif len(payload_vals[5] | payload_vals[6]) <= 1 and 0 in (payload_vals[5] | payload_vals[6]):
-        id_width = "2 bytes likely: id bytes 3-4 vary, bytes 5-6 are always 0 (set ID_BYTES = 2)"
+        id_width = ("inconclusive: the frame has a 4-byte id field and bytes 5-6 were 0 for all %d transponder(s) seen; "
+                    "keep ID_BYTES = %d; more distinct transponders are needed to tell whether the upper bytes are ever used"
+                    % (len(tp), ID_BYTES))
     else:
         id_width = "4 bytes consistent with the data (ID_BYTES = %d currently)" % ID_BYTES
 

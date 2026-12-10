@@ -11,14 +11,14 @@ from dataclasses import dataclass
 
 # frame type -> total frame length
 FRAME_LENGTHS = {0x83: 11, 0x84: 13}
-# UNCONFIRMED: whether the transponder id is 4 bytes (assumed) or 2.
+# The id field is 4 bytes in the frame; the upper two were always 0 on the transponders seen so far.
 ID_BYTES = 4
 # Host command that starts reporting (from public TinyLap notes). UNCONFIRMED.
 START_COMMAND = bytes([0x03, 0xB9, 0x01])
 
 
 def crc8(frame: bytes) -> int:
-    """CRC-8, poly 0x07, init 0xDE, no reflection, byte 1 read as 0. UNCONFIRMED."""
+    """CRC-8, poly 0x07, init 0xDE, no reflection, byte 1 read as 0. Confirmed on a real EZL02 (goone-pi)."""
     crc = 0xDE
     for i, b in enumerate(frame):
         crc ^= 0 if i == 1 else b
