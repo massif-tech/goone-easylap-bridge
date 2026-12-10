@@ -1,0 +1,20 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "goone/v1/decoders/passings",
+  "title": "Passing",
+  "description": "One transponder passing, published to goone/v1/decoders/<id>/passings (QoS 1, not retained).",
+  "type": "object",
+  "required": ["v", "type", "decoder", "boot", "transponder", "decoder_ms", "host_ts"],
+  "properties": {
+    "v": { "const": 1 },
+    "type": { "const": "passing" },
+    "decoder": { "type": "string", "description": "Stable decoder name, e.g. easylap-1" },
+    "boot": { "type": "string", "description": "Random id, new at every decoder clock reset" },
+    "transponder": { "type": "string", "pattern": "^[0-9A-F]+$" },
+    "decoder_ms": { "type": "integer", "minimum": 0, "description": "ms on the decoder clock since boot" },
+    "host_ts": { "type": "string", "format": "date-time", "description": "Host receive time, for logs only" },
+    "hits": { "type": "integer" },
+    "strength": { "type": "integer" }
+  },
+  "additionalProperties": false
+}
