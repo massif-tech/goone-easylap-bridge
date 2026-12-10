@@ -9,17 +9,13 @@ BOOT_RESET_MS (the decoder was power-cycled); a USB reconnect alone does not res
 from __future__ import annotations
 
 from collections.abc import Iterable, Iterator
-from datetime import datetime, timezone
 from pathlib import Path
 
 from .analyze import iter_records
 from .frames import Ack, FrameReader, Noise, Passing, decode_frame
+from .records import passing_record
 
 BOOT_RESET_MS = 60_000
-
-
-def _iso(epoch: float) -> str:
-    return datetime.fromtimestamp(epoch, timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
 
 
 def export_passings(paths: Iterable[str | Path], decoder: str = "easylap-1", stats: dict | None = None) -> Iterator[dict]:
@@ -46,23 +42,14 @@ def export_passings(paths: Iterable[str | Path], decoder: str = "easylap-1", sta
                 d = decode_frame(item.raw)
                 if isinstance(d, Ack):
                     continue
+                if not item.crc_ok:  # a corrupt frame must not move the clock check either
+                    stats["bad_crc"] += isinstance(d, Passing)
+                    continue
                 if d.decoder_ms + BOOT_RESET_MS < max_ms:
                     boots += 1
                     max_ms = 0
                 max_ms = max(max_ms, d.decoder_ms)
                 if not isinstance(d, Passing):
                     continue
-                if not item.crc_ok:
-                    stats["bad_crc"] += 1
-                    continue
                 stats["passings"] += 1
-                yield {
-                    "v": 1,
-                    "type": "passing",
-                    "decoder": decoder,
-                    "boot": f"{run}-{boots}",
-                    "transponder": d.transponder,
-                    "decoder_ms": d.decoder_ms,
-                    "host_ts": _iso(epochs[run] + rec["t"]),
-                    "signal": {"hits": d.hits, "strength": d.strength},
-                }
+                yield passing_record(decoder, f"{run}-{boots}", d, epochs[run] + rec["t"])

@@ -140,7 +140,22 @@ def run_capture(
     status_every: float = 60.0,
     verbose: bool = True,
     retry_max: float = 10.0,
+    sink=None,
 ) -> int:
+    """Record the device to `outdir`. An optional `sink` (frame / device / tick methods) sees every
+    decoded frame as it arrives; its failures are logged once and never stop the capture."""
+    failed: set[str] = set()
+
+    def call(name: str, *args) -> None:
+        if sink is None:
+            return
+        try:
+            getattr(sink, name)(*args)
+        except Exception as exc:  # a broken sink must not cost us raw data
+            if name not in failed:
+                failed.add(name)
+                log(f"sink.{name} failed: {exc!r} (further failures of this hook are not logged)")
+
     stop = stop or threading.Event()
     wait = wait or (lambda s: stop.wait(s))
     writer = CaptureWriter(outdir, rotate_bytes=rotate_bytes, device="", baud=baud, clock=clock, wall=wall)
@@ -158,6 +173,7 @@ def run_capture(
                 writer.set_device(transport.name)
                 writer.event("open", device=transport.name)
                 log(f"opened {transport.name}")
+                call("device", True)
                 delay = 1.0
                 reader = FrameReader()
                 opened = last_rx = last_silence_event = clock()
@@ -168,6 +184,7 @@ def run_capture(
                 while not stop.is_set():
                     data = transport.read(0.05)
                     now = clock()
+                    call("tick", now)
                     if data:
                         last_rx = last_silence_event = now
                         stats.rx_bytes += len(data)
@@ -179,6 +196,7 @@ def run_capture(
                                 stats.frames += 1
                                 stats.bad_crc += 0 if item.crc_ok else 1
                                 decoded = decode_frame(item.raw)
+                                call("frame", item, decoded, wall())
                                 got_frame = got_frame or not isinstance(decoded, Ack)
                                 if isinstance(decoded, Passing):
                                     stats.passings += 1
@@ -219,6 +237,7 @@ def run_capture(
                             stop.set()
             except (TransportError, OSError) as exc:
                 stats.reconnects += 1
+                call("device", False)
                 writer.event("error", error=str(exc))
                 log(f"device error: {exc}; retrying in {delay:.0f} s")
                 wait(delay)

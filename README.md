@@ -8,9 +8,10 @@ Licensed under GPL-3.0 (see `LICENSE`).
 
 ## Status
 
-Design stage. The **capture tool and analyzer** are ready; publishing to MQTT is not
-implemented yet. First milestone is a long capture from a real EZL02 so the frame format
-can be confirmed.
+The frame format is confirmed on a real EZL02 (see below). The **capture tool, analyzer,
+`export`, `run` (live publishing) and `replay`** are implemented. `run` and `replay` have been
+exercised against a real broker with the simulator and a real export, but `run` has not yet
+driven a real decoder in production: the capture service on the test host still uses `capture`.
 
 ## Commands
 
@@ -21,7 +22,10 @@ can be confirmed.
   shape of `schemas/passing.schema.json`, unfiltered, so the race server's processor can be
   tried on real data.
 - `goone-easylap capture OUTDIR --simulate`: dry run with fake frames, no hardware needed.
-- `replay` (play a capture back into MQTT) and `run` (read the device and publish): planned.
+- `goone-easylap run OUTDIR`: the capture loop (raw bytes still recorded to `OUTDIR`) plus
+  publishing passings and status to MQTT.
+- `goone-easylap replay PATH...`: publish recorded passings (`.cap` files or `export` output) to
+  MQTT at their original pace, as a stand-in for a live decoder.
 
 ## Capturing from a real EZL02
 
@@ -96,8 +100,8 @@ Confirmed on a real EZL02 (idle capture plus hand-held passings, about 10 h, 36,
 - `strength` tops out near 250 and clusters tightly (probably a saturating peak level);
   `hits` was 18 to 89. Their exact meaning is unconfirmed.
 
-Not yet tested: the start command (the unit streams without it), real cars at speed, and a
-car parked under the receiver.
+The start command works (the unit answers `04 F2 81 00`) but is not needed, since the unit
+streams on its own. Not yet tested: real cars at speed, and a car parked under the receiver.
 
 The bridge forwards every passing and does no debouncing: which repeats count as laps depends
 on the course and is decided by the race server.
@@ -108,14 +112,37 @@ is copied from them; this implementation is written from the documented facts.
 
 ## MQTT output
 
-Topic prefix `goone/v1/`. QoS 1.
+Install the client with `pip install -e '.[usb,mqtt]'`. Topic prefix `goone/v1/`, QoS 1.
 
-- `decoders/<id>/passings` (not retained): see `schemas/passing.schema.json`.
-- `decoders/<id>/status` (retained, last will `offline`): connected, last
-  heartbeat, passings seen, CRC errors.
+- `decoders/<id>/passings` (not retained): every passing with a valid checksum, in arrival
+  order, exactly as the decoder reported it. The bridge does **no** debouncing or lap logic:
+  the device repeats a passing while a transponder lingers, and which repeats count as laps
+  depends on the course, so the race server decides. See `schemas/passing.schema.json`.
+- `decoders/<id>/status` (retained): `state` online/offline, `device` connected/disconnected,
+  the current `boot` id, counters and the last heartbeat; republished every 10 s and on every
+  change. The broker publishes `state: offline` as the last will if the bridge dies (its `ts`
+  is the time the bridge started, not the time of death). See `schemas/status.schema.json`.
 
 The decoder clock (`decoder_ms`, within one `boot` id) is the source of truth for
-lap times; host time is for logs only.
+lap times; host time is for logs only. `boot` changes when the decoder clock goes backwards
+by more than a minute (power cycle).
+
+If the broker is unreachable, passings wait in an in-memory queue of `--mqtt-queue` messages
+(default 5000, about 10 MB: each costs roughly 2 KB in paho). Beyond that new ones are dropped
+and counted in the status `dropped` field; the raw `.cap` files still hold them, and `replay`
+can resend them. Status messages are not queued while offline, only republished on reconnect.
+
+```sh
+goone-easylap run /var/lib/goone-captures --mqtt-host broker.local --decoder easylap-1
+GOONE_MQTT_PASSWORD=... goone-easylap run ... --mqtt-user bridge --mqtt-tls
+goone-easylap replay passings.jsonl --mqtt-host broker.local --speed 10
+goone-easylap replay ~/captures --dry-run        # parse and pace only, no broker
+```
+
+`replay` publishes as decoder `easylap-replay` (so it cannot be mistaken for a live decoder),
+with a fresh `boot` id and the current time as `host_ts`; `decoder_ms` is untouched. Waits
+follow the decoder clock divided by `--speed`, and `--max-gap` (default 5 s) caps idle stretches.
+Its status messages carry `"source": "replay"`.
 
 ## Development
 

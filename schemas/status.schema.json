@@ -1,0 +1,25 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "goone/v1/decoders/status",
+  "title": "Decoder status",
+  "description": "Retained message on goone/v1/decoders/<id>/status (QoS 1). The broker publishes state=offline (with only the core fields) as the last will when the bridge disappears.",
+  "type": "object",
+  "required": ["v", "type", "decoder", "state", "ts"],
+  "properties": {
+    "v": { "const": 1 },
+    "type": { "const": "status" },
+    "decoder": { "type": "string" },
+    "state": { "enum": ["online", "offline"], "description": "Whether the bridge process is connected to the broker" },
+    "ts": { "type": "string", "format": "date-time", "description": "Host time this status was produced, for logs only" },
+    "device": { "enum": ["connected", "disconnected"], "description": "Whether the bridge currently has the decoder open" },
+    "boot": { "type": "string", "description": "Current boot id, as in passings" },
+    "passings": { "type": "integer", "minimum": 0, "description": "Passings published since the bridge started" },
+    "bad_crc": { "type": "integer", "minimum": 0, "description": "Frames dropped for a checksum mismatch" },
+    "device_reconnects": { "type": "integer", "minimum": 0 },
+    "dropped": { "type": "integer", "minimum": 0, "description": "Passings the bridge could not queue while the broker was unreachable (they are still in its raw capture)" },
+    "last_heartbeat_ms": { "type": ["integer", "null"], "description": "Decoder clock at the last heartbeat" },
+    "last_heartbeat_ts": { "type": ["string", "null"], "format": "date-time" },
+    "source": { "const": "replay", "description": "Present only when the stream is a replay, not a live decoder" }
+  },
+  "additionalProperties": false
+}

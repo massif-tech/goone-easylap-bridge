@@ -13,7 +13,8 @@ dependencies = []
 
 [project.optional-dependencies]
 usb = ["pyserial>=3.5", "hidapi>=0.14"]
-dev = ["pytest>=8", "pyserial>=3.5", "hidapi>=0.14"]
+mqtt = ["paho-mqtt>=2.0"]
+dev = ["pytest>=8", "pyserial>=3.5", "hidapi>=0.14", "paho-mqtt>=2.0"]
 
 [project.scripts]
 goone-easylap = "goone_easylap.cli:main"
