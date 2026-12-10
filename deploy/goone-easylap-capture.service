@@ -1,0 +1,20 @@
+# Long-running raw capture. Edit User and the paths, then:
+#   sudo cp deploy/goone-easylap-capture.service /etc/systemd/system/
+#   sudo systemctl daemon-reload && sudo systemctl enable --now goone-easylap-capture
+# Watch it:  journalctl -u goone-easylap-capture -f
+[Unit]
+Description=Go One EasyLap raw capture
+After=multi-user.target
+
+[Service]
+User=pi
+SupplementaryGroups=plugdev
+ExecStart=/home/pi/goone-easylap-bridge/.venv/bin/goone-easylap capture /var/lib/goone-captures --quiet
+StateDirectory=goone-captures
+Restart=on-failure
+RestartSec=5
+# exit code 3 = disk almost full: do not restart in a loop
+RestartPreventExitStatus=3
+
+[Install]
+WantedBy=multi-user.target

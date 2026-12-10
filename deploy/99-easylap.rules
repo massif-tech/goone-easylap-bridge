@@ -1,0 +1,4 @@
+# EasyLap EZL02 USB bridge (Silicon Labs CP2110, 10c4:86b9) exposed as a hidraw device.
+# Lets members of the "plugdev" group read and write it without root.
+# Install: sudo cp deploy/99-easylap.rules /etc/udev/rules.d/ && sudo udevadm control --reload && sudo udevadm trigger
+SUBSYSTEM=="hidraw", ATTRS{idVendor}=="10c4", ATTRS{idProduct}=="86b9", MODE="0660", GROUP="plugdev", SYMLINK+="easylap"

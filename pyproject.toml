@@ -12,7 +12,8 @@ license = { text = "GPL-3.0-or-later" }
 dependencies = []
 
 [project.optional-dependencies]
-dev = ["pytest>=8"]
+usb = ["pyserial>=3.5", "hidapi>=0.14"]
+dev = ["pytest>=8", "pyserial>=3.5", "hidapi>=0.14"]
 
 [project.scripts]
 goone-easylap = "goone_easylap.cli:main"

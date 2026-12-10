@@ -1,7 +1,8 @@
 """Robitronic frame parsing for the EasyLap EZL02.
 
 Frame layout (little-endian, no delimiter): [length, checksum, type, payload...].
-Everything marked UNCONFIRMED below needs a real-device capture.
+Everything marked UNCONFIRMED below needs a real-device capture; the analyzer
+(`goone-easylap analyze`) is built to confirm or correct it.
 """
 
 from __future__ import annotations
@@ -12,6 +13,8 @@ from dataclasses import dataclass
 FRAME_LENGTHS = {0x83: 11, 0x84: 13}
 # UNCONFIRMED: whether the transponder id is 4 bytes (assumed) or 2.
 ID_BYTES = 4
+# Host command that starts reporting (from public TinyLap notes). UNCONFIRMED.
+START_COMMAND = bytes([0x03, 0xB9, 0x01])
 
 
 def crc8(frame: bytes) -> int:
@@ -38,6 +41,38 @@ class Heartbeat:
     tail: bytes  # UNCONFIRMED meaning
 
 
+@dataclass(frozen=True)
+class RawFrame:
+    """A structurally valid frame: known (length, type) pair. `crc_ok` is our current CRC guess."""
+
+    raw: bytes
+    crc_ok: bool
+
+    @property
+    def kind(self) -> str:
+        return "heartbeat" if self.raw[2] == 0x83 else "passing"
+
+
+@dataclass(frozen=True)
+class Noise:
+    """Bytes that did not belong to any recognised frame."""
+
+    data: bytes
+
+
+def decode_frame(raw: bytes) -> Passing | Heartbeat:
+    """Decode a structurally valid frame without checking the checksum."""
+    if raw[2] == 0x83:
+        return Heartbeat(int.from_bytes(raw[3:7], "little"), bytes(raw[7:11]))
+    ident = int.from_bytes(raw[3 : 3 + ID_BYTES], "little")
+    return Passing(
+        transponder=f"{ident:X}",
+        decoder_ms=int.from_bytes(raw[7:11], "little"),
+        hits=raw[11],
+        strength=raw[12],
+    )
+
+
 def parse_frame(frame: bytes) -> Passing | Heartbeat | None:
     """Parse one complete frame. Returns None for an unknown type/length or bad CRC."""
     if len(frame) < 3 or FRAME_LENGTHS.get(frame[2]) != frame[0] or len(frame) < frame[0]:
@@ -45,15 +80,51 @@ def parse_frame(frame: bytes) -> Passing | Heartbeat | None:
     frame = frame[: frame[0]]
     if crc8(frame) != frame[1]:
         return None
-    if frame[2] == 0x83:
-        return Heartbeat(int.from_bytes(frame[3:7], "little"), bytes(frame[7:11]))
-    ident = int.from_bytes(frame[3 : 3 + ID_BYTES], "little")
-    return Passing(
-        transponder=f"{ident:X}",
-        decoder_ms=int.from_bytes(frame[7:11], "little"),
-        hits=frame[11],
-        strength=frame[12],
-    )
+    return decode_frame(frame)
+
+
+class FrameReader:
+    """Splits a byte stream into frames, resyncing on noise.
+
+    A frame starts only at a known (length, type) pair. With `require_crc` a frame whose
+    checksum fails is treated as noise (resync one byte on); without it the frame is
+    returned with `crc_ok=False`, which is what capture and analysis want while the
+    checksum is still unconfirmed.
+    """
+
+    def __init__(self, require_crc: bool = False) -> None:
+        self.require_crc = require_crc
+        self._buf = bytearray()
+
+    def push(self, chunk: bytes) -> list[RawFrame | Noise]:
+        self._buf += chunk
+        buf = self._buf
+        out: list[RawFrame | Noise] = []
+        noise = bytearray()
+        i = 0
+        while len(buf) - i >= 3:
+            length = FRAME_LENGTHS.get(buf[i + 2])
+            if length is None or buf[i] != length:
+                noise.append(buf[i])
+                i += 1
+                continue
+            if len(buf) - i < length:
+                break  # incomplete frame: wait for more bytes
+            frame = bytes(buf[i : i + length])
+            ok = crc8(frame) == frame[1]
+            if self.require_crc and not ok:
+                noise.append(buf[i])
+                i += 1
+                continue
+            if noise:
+                out.append(Noise(bytes(noise)))
+                noise.clear()
+            out.append(RawFrame(frame, ok))
+            i += length
+        if noise:
+            out.append(Noise(bytes(noise)))
+        del buf[:i]
+        return out
 
 
 def seal(frame: bytearray) -> bytes:
@@ -66,4 +137,9 @@ def encode_passing(ident: int, decoder_ms: int, hits: int = 1, strength: int = 1
     body = bytearray([13, 0, 0x84])
     body += ident.to_bytes(4, "little") + decoder_ms.to_bytes(4, "little")
     body += bytes([hits, strength])
+    return seal(body)
+
+
+def encode_heartbeat(decoder_ms: int, tail: bytes = bytes([0x14, 0xD0, 0x01, 0x02])) -> bytes:
+    body = bytearray([11, 0, 0x83]) + decoder_ms.to_bytes(4, "little") + tail
     return seal(body)

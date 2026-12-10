@@ -8,16 +8,69 @@ Licensed under GPL-3.0 (see `LICENSE`).
 
 ## Status
 
-Design stage. Nothing here reads hardware yet. First milestone is the capture
-tool, so a real EZL02 can be recorded and the frame format confirmed.
+Design stage. The **capture tool and analyzer** are ready; publishing to MQTT is not
+implemented yet. First milestone is a long capture from a real EZL02 so the frame format
+can be confirmed.
 
-## Planned commands
+## Commands
 
-- `goone-easylap capture out.cap`: record raw USB bytes with host timestamps and
-  print each parsed frame, flagging CRC failures.
-- `goone-easylap replay out.cap --speed 4`: play a capture back into MQTT, for
-  developing the race server without hardware.
-- `goone-easylap run`: read the device and publish passings and status.
+- `goone-easylap devices`: list EZL02 USB bridges and check the account may open them.
+- `goone-easylap capture OUTDIR`: long-running raw capture to `.cap` files (below).
+- `goone-easylap analyze PATH...`: summarize captures and check the parser's assumptions.
+- `goone-easylap capture OUTDIR --simulate`: dry run with fake frames, no hardware needed.
+- `replay` (play a capture back into MQTT) and `run` (read the device and publish): planned.
+
+## Capturing from a real EZL02
+
+On a Linux machine (Raspberry Pi, mini PC) with the EZL02 plugged in:
+
+```sh
+sudo apt install python3-venv libusb-1.0-0-dev libudev-dev   # hidapi may need these on a Pi
+python3 -m venv .venv && . .venv/bin/activate
+pip install -e '.[usb]'
+sudo cp deploy/99-easylap.rules /etc/udev/rules.d/
+sudo udevadm control --reload && sudo udevadm trigger        # then replug the unit
+sudo usermod -aG plugdev $USER                               # log out and in again
+
+goone-easylap devices                    # should list 10C4:86B9 and not complain about access
+goone-easylap capture ~/captures --simulate   # optional dry run of the whole pipeline
+goone-easylap capture ~/captures         # the real thing; Ctrl-C to stop
+```
+
+For an unattended run use the systemd unit in `deploy/goone-easylap-capture.service`
+(restarts after crashes, writes to `/var/lib/goone-captures`).
+
+What the capture tool does:
+
+- Records every raw byte with a timestamp as JSON lines in `capture-<start>-<n>.cap`,
+  flushed continuously and fsynced every 5 s, so a power cut loses seconds at most.
+- Starts a new file at 64 MB (`--rotate-mb`). How fast files grow depends on how chatty
+  the device is (unknown until the first capture, and cars parked under the receiver may
+  be much chattier than an idle unit), so check the folder size after the first hour.
+- Reconnects by itself if the USB cable is unplugged (backoff 1 s up to 10 s) and logs it.
+- Stops cleanly with exit code 3 if free disk space drops below 200 MB (`--min-free-mb`).
+- Prints a status line a minute and each passing as it arrives (`--quiet` to silence).
+- Sends the start command (`03 B9 01`) only if no frame arrives within 6 s
+  (`--start never` for a purely passive capture, `--start always` to send it on every open).
+  Whatever it sends is recorded in the capture.
+
+Suggested capture session for the client: leave it running through a quiet period (cars
+away), then several cars **parked under the receivers** for a few minutes, then each
+transponder passing alone, then a normal practice with several cars. Write down roughly
+when each phase started. Then send the whole captures folder.
+
+## Analyzing
+
+```sh
+goone-easylap analyze ~/captures          # human-readable
+goone-easylap analyze ~/captures --json
+```
+
+It reports frame counts, whether the current CRC guess holds (and if not, which checksum
+and init/xor-out fit every captured frame), the transponder id width, decoder clock rate
+against host time (1.000 means milliseconds), heartbeat spacing, per-transponder passing
+statistics (including how many passings arrive less than 1 s apart, which is what parked
+cars will look like), and any bytes that did not parse.
 
 ## What is known about the device (unconfirmed on real hardware)
 
