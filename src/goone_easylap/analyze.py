@@ -16,6 +16,12 @@ from pathlib import Path
 from .frames import ID_BYTES, Ack, FrameReader, Noise, decode_frame, Passing
 
 MAX_SAMPLES_PER_TYPE = 200
+# The EZL02 repeats a passing every 1.2-3 s while a transponder lingers in its field and never
+# reported two closer than 1.2 s, so a parked car shows up as many intervals under a few seconds.
+REPEAT_WINDOW_MS = 5000
+# Host timestamps jitter by ~50 ms, so a clock-rate estimate needs minutes of data (it read 1.00016
+# over 2 min and 0.99997 over 10 h on a real unit).
+MIN_CLOCK_SPAN_S = 300
 MIN_FRAMES_FOR_CHECKSUM = 8
 
 
@@ -207,7 +213,7 @@ def analyze(paths: Iterable[str | Path]) -> dict:
                         iv = d.decoder_ms - s["last_ms"]
                         if len(s["intervals"]) < 50_000:
                             s["intervals"].append(iv)
-                        s["bursts"] += iv < 1000
+                        s["bursts"] += iv < REPEAT_WINDOW_MS
                     s["last_ms"] = d.decoder_ms
                     for key, v in (("hits", d.hits), ("strength", d.strength)):
                         lo, hi = s[key] or (v, v)
@@ -226,7 +232,7 @@ def analyze(paths: Iterable[str | Path]) -> dict:
 
     best = max(segments, key=lambda s: s[2] - s[0], default=None)
     clock = None
-    if best and best[2] - best[0] >= 10 and best[3] > best[1]:
+    if best and best[2] - best[0] >= MIN_CLOCK_SPAN_S and best[3] > best[1]:
         ratio = (best[3] - best[1]) / 1000 / (best[2] - best[0])
         clock = {"ratio": round(ratio, 5), "span_s": round(best[2] - best[0], 1),
                  "note": "decoder ms per host ms; 1.000 confirms the clock is in milliseconds"}
@@ -239,7 +245,7 @@ def analyze(paths: Iterable[str | Path]) -> dict:
             "passings": s["count"],
             "min_interval_ms": min(iv) if iv else None,
             "median_interval_ms": int(statistics.median(iv)) if iv else None,
-            "intervals_under_1s": s["bursts"],
+            "intervals_under_5s": s["bursts"],
             "hits_min_max": list(s["hits"]),
             "strength_min_max": list(s["strength"]),
         }
@@ -285,13 +291,13 @@ def render(r: dict) -> str:
     out.append(f"id width: {r['id_width']}")
     c = r["clock"]
     out.append(f"decoder clock vs host: {c['ratio']} over {c['span_s']} s ({c['note']})" if c
-               else "decoder clock vs host: not enough data (need >= 10 s of frames)")
+               else f"decoder clock vs host: not enough data (need >= {MIN_CLOCK_SPAN_S} s of frames)")
     out.append(f"decoder clock resets: {r['decoder_clock_resets']}; heartbeat interval: {r['heartbeat_interval_s']}")
     out.append(f"heartbeat tail bytes (index: values): {r['heartbeat_tail_distinct_values']}")
     out.append("transponders (top by passings):")
     for ident, s in r["transponders"].items():
         out.append(f"  {ident}: {s['passings']} passings, min/median interval {s['min_interval_ms']}/"
-                   f"{s['median_interval_ms']} ms, {s['intervals_under_1s']} under 1 s, hits {s['hits_min_max']}, "
+                   f"{s['median_interval_ms']} ms, {s['intervals_under_5s']} under 5 s, hits {s['hits_min_max']}, "
                    f"strength {s['strength_min_max']}")
     if not r["transponders"]:
         out.append("  none")

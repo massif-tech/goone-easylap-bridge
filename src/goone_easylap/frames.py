@@ -1,8 +1,9 @@
 """Robitronic frame parsing for the EasyLap EZL02.
 
 Frame layout (little-endian, no delimiter): [length, checksum, type, payload...].
-Everything marked UNCONFIRMED below needs a real-device capture; the analyzer
-(`goone-easylap analyze`) is built to confirm or correct it.
+Layout, checksum (CRC-8) and the millisecond decoder clock are confirmed on a real EZL02. Still
+unconfirmed (marked below): what the heartbeat tail bytes mean, what `hits` and `strength`
+measure, and whether transponder ids ever use the upper two bytes of the id field.
 """
 
 from __future__ import annotations
@@ -99,8 +100,8 @@ class FrameReader:
 
     A frame starts only at a known (length, type) pair. With `require_crc` a frame whose
     checksum fails is treated as noise (resync one byte on); without it the frame is
-    returned with `crc_ok=False`, which is what capture and analysis want while the
-    checksum is still unconfirmed.
+    returned with `crc_ok=False`, which is what capture and analysis want: a corrupt frame
+    stays visible in the raw record instead of silently vanishing.
     """
 
     def __init__(self, require_crc: bool = False) -> None:
@@ -151,7 +152,7 @@ def encode_passing(ident: int, decoder_ms: int, hits: int = 1, strength: int = 1
     return seal(body)
 
 
-def encode_heartbeat(decoder_ms: int, tail: bytes = bytes([0x14, 0xD0, 0x01, 0x02])) -> bytes:
+def encode_heartbeat(decoder_ms: int, tail: bytes = bytes([0x14, 0xD0, 0x01, 0x03])) -> bytes:
     body = bytearray([11, 0, 0x83]) + decoder_ms.to_bytes(4, "little") + tail
     return seal(body)
 

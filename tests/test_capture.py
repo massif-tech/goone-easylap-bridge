@@ -80,7 +80,7 @@ def test_disk_low_stops_cleanly(tmp_path):
     assert code == 3
 
 
-def test_analyze_round_trip(tmp_path):
+def test_analyze_round_trip(tmp_path, monkeypatch):
     script = []
     ms = 0
     for second in range(30):
@@ -91,6 +91,7 @@ def test_analyze_round_trip(tmp_path):
             script.append(encode_passing(0x1F3A2C, ms + 9, 6, 90))
         script.append(1.0)  # advance the fake clock one second
     run(tmp_path, [script])
+    monkeypatch.setattr("goone_easylap.analyze.MIN_CLOCK_SPAN_S", 10)
     r = analyze([tmp_path])
     assert r["frames"] == {"heartbeat": 30, "passing": 6}
     assert r["crc_mismatches_with_current_guess"] == {"heartbeat": 0, "passing": 0}
@@ -132,3 +133,31 @@ def test_ack_is_counted_and_does_not_stop_the_start_retry_logic(tmp_path):
     report = analyze([tmp_path])
     assert report["ack_status_counts"] == {0: 1}
     assert report["noise_bytes"] == 0
+
+
+def test_clock_ratio_needs_minutes_of_data_not_seconds(tmp_path, monkeypatch):
+    import goone_easylap.analyze as an
+
+    script = []
+    for second in range(30):
+        script += [encode_heartbeat(second * 1000), 1.0]
+    run(tmp_path, [script])
+    assert analyze([tmp_path])["clock"] is None  # 30 s is too short to trust the ratio
+    assert "need >= 300 s" in render(analyze([tmp_path]))
+    monkeypatch.setattr(an, "MIN_CLOCK_SPAN_S", 10)
+    assert analyze([tmp_path])["clock"]["ratio"] == 1.0
+
+
+def test_analyzer_counts_repeats_seconds_apart_as_parked_car_chatter(tmp_path):
+    script = []
+    for second in range(40):
+        script.append(encode_heartbeat(second * 1000))
+        if second < 30 and second % 2 == 0:  # a transponder lingering: a passing every 2 s
+            script.append(encode_passing(0xAB, second * 1000 + 5, 80, 248))
+        if second == 35:
+            script.append(encode_passing(0xCD, second * 1000 + 5, 80, 248))
+        script.append(1.0)
+    run(tmp_path, [script])
+    tp = analyze([tmp_path])["transponders"]
+    assert tp["AB"]["intervals_under_5s"] == 14 and tp["AB"]["min_interval_ms"] == 2000
+    assert tp["CD"]["intervals_under_5s"] == 0

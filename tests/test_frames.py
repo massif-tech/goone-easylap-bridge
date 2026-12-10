@@ -8,7 +8,7 @@ def test_passing_round_trip():
 
 
 def test_heartbeat_round_trip():
-    assert parse_frame(encode_heartbeat(5000)) == Heartbeat(5000, bytes([0x14, 0xD0, 0x01, 0x02]))
+    assert parse_frame(encode_heartbeat(5000)) == Heartbeat(5000, bytes([0x14, 0xD0, 0x01, 0x03]))
 
 
 def test_bad_crc_rejected():

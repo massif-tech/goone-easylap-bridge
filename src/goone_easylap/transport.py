@@ -7,6 +7,7 @@ works with the standard library.
 
 from __future__ import annotations
 
+import random
 import time
 from collections.abc import Callable
 
@@ -108,19 +109,36 @@ class SerialTransport(Transport):
 
 
 class SimTransport(Transport):
-    """Generates plausible frames (1 Hz heartbeat, three cars passing every ~lap_s). For dry runs."""
+    """Generates frames shaped like the real unit's (1 Hz heartbeat, three cars crossing every ~lap_s).
+
+    Like the real receiver, one crossing yields a burst of 2 to 4 passings 1.2 to 2 s apart, with
+    fuller `hits` and a saturated `strength` in the middle of the burst and weaker values at its
+    ends. Seeded, so runs are repeatable. For dry runs and for developing against `run`.
+    """
 
     name = "simulator"
 
-    def __init__(self, lap_s: float = 11.0, clock: Callable[[], float] = time.monotonic) -> None:
+    def __init__(self, lap_s: float = 11.0, clock: Callable[[], float] = time.monotonic, seed: int = 1) -> None:
         self.lap_s = lap_s
         self._clock = clock
+        self._rng = random.Random(seed)
         self._ids = (0x1A2B3C, 0x1A2B3D, 0x1A2B3E)
 
     def open(self) -> None:
         self._t0 = self._clock()
         self._next_hb = 0.0
-        self._next_pass = {i: self.lap_s * (1 + n * 0.3) for n, i in enumerate(self._ids)}
+        self._next_lap = {i: self.lap_s * (1 + n * 0.3) for n, i in enumerate(self._ids)}
+        self._pending: list[tuple[float, int, int, int]] = []  # (due s, id, hits, strength)
+
+    def _schedule_burst(self, ident: int, start: float) -> None:
+        n = self._rng.randint(2, 4)
+        t = start
+        for k in range(n):
+            edge = k in (0, n - 1)
+            hits = self._rng.randint(30, 60) if edge else self._rng.randint(80, 89)
+            strength = self._rng.randint(150, 230) if edge else self._rng.randint(244, 250)
+            self._pending.append((t, ident, hits, strength))
+            t += self._rng.uniform(1.2, 2.0)
 
     def read(self, timeout: float) -> bytes:
         now = self._clock() - self._t0
@@ -128,10 +146,14 @@ class SimTransport(Transport):
         if now >= self._next_hb:
             out += encode_heartbeat(int(now * 1000))
             self._next_hb += 1.0
-        for ident, due in self._next_pass.items():
+        for ident, due in self._next_lap.items():
             if now >= due:
-                out += encode_passing(ident, int(now * 1000), hits=8, strength=110)
-                self._next_pass[ident] = due + self.lap_s
+                self._schedule_burst(ident, due)
+                self._next_lap[ident] = due + self.lap_s
+        due_now = sorted(p for p in self._pending if p[0] <= now)
+        self._pending = [p for p in self._pending if p[0] > now]
+        for due, ident, hits, strength in due_now:
+            out += encode_passing(ident, int(due * 1000), hits=hits, strength=strength)
         if not out:
             time.sleep(min(timeout, 0.05))
         return bytes(out)

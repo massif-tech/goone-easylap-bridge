@@ -21,7 +21,8 @@ driven a real decoder in production: the capture service on the test host still 
 - `goone-easylap export PATH... [-o FILE]`: write every checksum-valid passing as JSON lines in the
   shape of `schemas/passing.schema.json`, unfiltered, so the race server's processor can be
   tried on real data.
-- `goone-easylap capture OUTDIR --simulate`: dry run with fake frames, no hardware needed.
+- `goone-easylap capture OUTDIR --simulate`: dry run with fake frames, no hardware needed. The
+  simulator imitates the real receiver, so each crossing gives a burst of 2 to 4 repeated passings.
 - `goone-easylap run OUTDIR`: the capture loop (raw bytes still recorded to `OUTDIR`) plus
   publishing passings and status to MQTT.
 - `goone-easylap replay PATH...`: publish recorded passings (`.cap` files or `export` output) to
@@ -51,9 +52,11 @@ What the capture tool does:
 
 - Records every raw byte with a timestamp as JSON lines in `capture-<start>-<n>.cap`,
   flushed continuously and fsynced every 5 s, so a power cut loses seconds at most.
-- Starts a new file at 64 MB (`--rotate-mb`). How fast files grow depends on how chatty
-  the device is (unknown until the first capture, and cars parked under the receiver may
-  be much chattier than an idle unit), so check the folder size after the first hour.
+- Starts a new file at 64 MB (`--rotate-mb`). An idle unit sends one 11-byte heartbeat a
+  second, which is about 0.2 MB an hour as `.cap` lines (5 MB a day), so rotation is rare.
+  Cars parked under the receiver may be chattier (the receiver repeats a passing every
+  1.2 to 3 s while a transponder lingers), so check the folder size after the first session
+  with cars.
 - Reconnects by itself if the USB cable is unplugged (backoff 1 s up to 10 s) and logs it.
 - Stops cleanly with exit code 3 if free disk space drops below 200 MB (`--min-free-mb`).
 - Prints a status line a minute and each passing as it arrives (`--quiet` to silence).
@@ -78,8 +81,10 @@ goone-easylap analyze ~/captures --json
 It reports frame counts, whether the current CRC guess holds (and if not, which checksum
 and init/xor-out fit every captured frame), the transponder id width, decoder clock rate
 against host time (1.000 means milliseconds), heartbeat spacing, per-transponder passing
-statistics (including how many passings arrive less than 1 s apart, which is what parked
-cars will look like), and any bytes that did not parse.
+statistics (including how many passings arrive within 5 s of the previous one, which is what
+repeats from a transponder lingering under the receiver, such as a parked car, look like; the
+receiver never reported two passings less than 1.2 s apart), and any bytes that did not parse.
+The decoder-clock rate needs at least 5 minutes of data to be meaningful.
 
 ## What is known about the device
 
